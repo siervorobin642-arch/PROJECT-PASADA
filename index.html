@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#111827">
+  <title>PASADA SIM</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <style>
+    *{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#8fc8e8;font-family:system-ui,-apple-system,Segoe UI,sans-serif;touch-action:none}
+    #game{position:fixed;inset:0} canvas{display:block;width:100%;height:100%}
+    .hud{position:fixed;inset:12px 12px auto;display:flex;justify-content:space-between;gap:8px;pointer-events:none;color:#fff;text-shadow:0 2px 5px #000}
+    .panel{background:#111827d9;border:1px solid #ffffff35;border-radius:13px;padding:9px 12px;font-weight:700;font-size:13px;backdrop-filter:blur(6px)}
+    #routePanel{max-width:58%;line-height:1.35}
+    #message{position:fixed;top:82px;left:50%;transform:translateX(-50%);background:#111827e8;color:#fff;padding:9px 13px;border-radius:12px;font-size:13px;text-align:center;max-width:88%;display:none}
+    #controls{position:fixed;inset:auto 0 16px;display:flex;justify-content:space-between;align-items:end;padding:0 16px;gap:14px}
+    .cluster{display:flex;gap:10px;align-items:end}
+    .control{width:64px;height:64px;border:1px solid #ffffff70;border-radius:18px;background:#111827cc;color:#fff;font-size:24px;font-weight:800;box-shadow:0 4px 12px #0005;touch-action:none}
+    .control.small{width:58px;height:58px;font-size:19px}
+    .control:active{background:#2563eb}
+    #centerInfo{position:fixed;bottom:92px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#111827c9;color:white;padding:7px 12px;border-radius:10px;font-size:12px}
+    #startOverlay{position:fixed;inset:0;background:linear-gradient(#0f172acc,#0f172aee);display:flex;align-items:center;justify-content:center;padding:22px;color:white}
+    .startCard{width:min(440px,100%);background:#172033;border:1px solid #ffffff30;border-radius:22px;padding:22px;box-shadow:0 20px 60px #0007}
+    h1{margin:0 0 5px;font-size:30px;letter-spacing:1px} .sub{color:#cbd5e1;font-size:13px;line-height:1.5}
+    select, .startBtn{width:100%;padding:13px;border-radius:12px;border:1px solid #ffffff30;background:#0f172a;color:white;font-size:15px;margin-top:13px}
+    .startBtn{background:#f59e0b;color:#111827;border:0;font-weight:900}
+    .tip{font-size:11px;color:#94a3b8;margin-top:12px;line-height:1.5}
+  </style>
+</head>
+<body>
+<div id="game"></div>
+<div class="hud">
+  <div class="panel" id="routePanel">PASADA SIM<br><span id="routeName">Choose a route</span></div>
+  <div class="panel">₱ <span id="cash">0</span><br><span id="speed">0</span> km/h</div>
+</div>
+<div id="message"></div>
+<div id="centerInfo">Reach the yellow stop marker to pick up passengers</div>
+<div id="controls">
+  <div class="cluster">
+    <button class="control" id="left" aria-label="Steer left">◀</button>
+    <button class="control" id="right" aria-label="Steer right">▶</button>
+  </div>
+  <div class="cluster">
+    <button class="control small" id="brake" aria-label="Brake">■</button>
+    <button class="control" id="gas" aria-label="Accelerate">▲</button>
+  </div>
+</div>
+<div id="startOverlay">
+  <div class="startCard">
+    <h1>PASADA SIM</h1>
+    <div class="sub">A Philippine jeepney driving simulator prototype. Choose a route, drive, and collect fares at passenger stops.</div>
+    <select id="routeSelect" aria-label="Select route">
+      <option value="manila">Manila • Quiapo to Luneta</option>
+      <option value="qc">Quezon City • Cubao to Welcome Rotonda</option>
+      <option value="cebu">Cebu City • Downtown loop</option>
+      <option value="baguio">Baguio • Session Road loop</option>
+      <option value="iloilo">Iloilo City • City proper loop</option>
+    </select>
+    <button class="startBtn" id="startBtn">START DRIVING</button>
+    <div class="tip">Mobile controls: ◀ ▶ steer · ▲ accelerate · ■ brake<br>Prototype uses simple 3D scenery and placeholder jeepney geometry. More detailed vehicles, traffic, sounds, and route maps come in later versions.</div>
+  </div>
+</div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const mount = document.getElementById('game');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8fc8e8);
+scene.fog = new THREE.Fog(0x8fc8e8, 45, 180);
+const camera = new THREE.PerspectiveCamera(62, innerWidth/innerHeight, .1, 300);
+camera.position.set(0, 6.5, 11);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+mount.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x62745c,2.0));
+const sun = new THREE.DirectionalLight(0xffffff,2.1);
+sun.position.set(-12,25,8); sun.castShadow=true; scene.add(sun);
+
+const mat=(color,roughness=.85)=>new THREE.MeshStandardMaterial({color,roughness});
+const roadMat=mat(0x343a40), grassMat=mat(0x57945a), sidewalkMat=mat(0xb8b7ad), yellow=mat(0xf4c542), white=mat(0xf4f1e8), dark=mat(0x17202a), chrome=mat(0xaeb8c0,.35);
+const road = new THREE.Mesh(new THREE.PlaneGeometry(13,260),roadMat); road.rotation.x=-Math.PI/2; road.position.z=-105; road.receiveShadow=true; scene.add(road);
+for(const x of [-7.4,7.4]){const s=new THREE.Mesh(new THREE.BoxGeometry(1.7,.22,260),sidewalkMat);s.position.set(x,.1,-105);scene.add(s)}
+for(let z=8;z>-235;z-=12){const line=new THREE.Mesh(new THREE.BoxGeometry(.16,.025,5),yellow);line.position.set(0,.025,z);scene.add(line)}
+for(const x of [-8.5,8.5]){const g=new THREE.Mesh(new THREE.BoxGeometry(4,.1,260),grassMat);g.position.set(x,-.12,-105);scene.add(g)}
+
+const jeep = new THREE.Group(); scene.add(jeep);
+function box(parent,w,h,d,material,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m}
+box(jeep,2.35,.85,4.3,mat(0x1676b8),0,1.25,0);
+box(jeep,2.22,.55,2.65,mat(0xf3c43b),0,1.92,-.45);
+box(jeep,2.25,.42,.55,mat(0x1676b8),0,1.92,1.72);
+box(jeep,2.25,.42,.55,mat(0x1676b8),0,1.92,-1.72);
+box(jeep,2.1,.12,2.5,mat(0xd9e4eb),0,2.25,-.45);
+for(const x of [-1.2,1.2])for(const z of [-1.35,1.35]){
+ const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.42,.42,.22,16),dark);wheel.rotation.z=Math.PI/2;wheel.position.set(x,.55,z);wheel.castShadow=true;jeep.add(wheel);
+ const hub=new THREE.Mesh(new THREE.CylinderGeometry(.18,.18,.24,12),chrome);hub.rotation.z=Math.PI/2;hub.position.copy(wheel.position);jeep.add(hub);
+}
+for(const x of [-.75,.75]){const lamp=new THREE.Mesh(new THREE.BoxGeometry(.35,.22,.08),mat(0xfff2bd));lamp.position.set(x,1.35,2.18);jeep.add(lamp)}
+box(jeep,2.4,.12,.12,chrome,0,2.3,0);
+jeep.position.set(0,0,4);
+
+const buildings=[];
+const colors=[0xe2a66c,0xc86f65,0xd9d0a3,0x7fa6b8,0x9caa87,0xd5b36a];
+for(let i=0;i<38;i++){
+ const side=i%2===0?-1:1, z=-8-i*6.1, h=3+Math.random()*9, w=2.5+Math.random()*3;
+ const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,3.5),mat(colors[i%colors.length]));
+ b.position.set(side*(10+Math.random()*2),h/2-.05,z);b.castShadow=true;scene.add(b);buildings.push(b);
+ for(let yy=1.5;yy<h-.7;yy+=1.7)for(let xx=-w/2+.5;xx<w/2-.2;xx+=1.05){
+  const win=new THREE.Mesh(new THREE.BoxGeometry(.45,.55,.035),mat(0x9fd3e5));win.position.set(b.position.x+xx,yy,z+1.78);scene.add(win);
+ }
+}
+const stop = new THREE.Group(); scene.add(stop);
+const pole=new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,3,8),dark);pole.position.y=1.5;stop.add(pole);
+const sign=new THREE.Mesh(new THREE.BoxGeometry(1.25,.75,.12),yellow);sign.position.set(0,2.9,0);stop.add(sign);
+const marker=new THREE.Mesh(new THREE.CylinderGeometry(1.3,1.3,.06,24),mat(0xffd43b));marker.position.set(0,.05,-25);scene.add(marker);
+stop.position.set(4,0,-25);
+
+const routes={
+ manila:{name:'Manila • Quiapo to Luneta',sky:0x8fc8e8, fare:15},
+ qc:{name:'Quezon City • Cubao to Welcome Rotonda',sky:0x9ac8e0,fare:15},
+ cebu:{name:'Cebu City • Downtown loop',sky:0x91c6df,fare:13},
+ baguio:{name:'Baguio • Session Road loop',sky:0xa9c7d3,fare:18},
+ iloilo:{name:'Iloilo City • City proper loop',sky:0x9dcfca,fare:14}
+};
+let activeRoute='manila', speed=0, distance=0, cash=0, passengerReady=true, steering=0, running=false;
+const pressed={left:false,right:false,gas:false,brake:false};
+const cashEl=document.getElementById('cash'),speedEl=document.getElementById('speed'),routeName=document.getElementById('routeName'),message=document.getElementById('message');
+function say(t){message.textContent=t;message.style.display='block';clearTimeout(say.timer);say.timer=setTimeout(()=>message.style.display='none',2400)}
+function bindHold(id,key){const el=document.getElementById(id);const on=e=>{e.preventDefault();pressed[key]=true};const off=e=>{e.preventDefault();pressed[key]=false};el.addEventListener('pointerdown',on);['pointerup','pointercancel','pointerleave'].forEach(ev=>el.addEventListener(ev,off))}
+Object.keys(pressed).forEach(k=>bindHold(k,k));
+function start(){activeRoute=document.getElementById('routeSelect').value;routeName.textContent=routes[activeRoute].name;scene.background.setHex(routes[activeRoute].sky);scene.fog.color.setHex(routes[activeRoute].sky);document.getElementById('startOverlay').style.display='none';running=true;say('Drive to the yellow passenger stop!')}
+document.getElementById('startBtn').addEventListener('click',start);
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='a')pressed.left=true;if(e.key==='ArrowRight'||e.key==='d')pressed.right=true;if(e.key==='ArrowUp'||e.key==='w')pressed.gas=true;if(e.key==='ArrowDown'||e.key==='s')pressed.brake=true});
+addEventListener('keyup',e=>{if(e.key==='ArrowLeft'||e.key==='a')pressed.left=false;if(e.key==='ArrowRight'||e.key==='d')pressed.right=false;if(e.key==='ArrowUp'||e.key==='w')pressed.gas=false;if(e.key==='ArrowDown'||e.key==='s')pressed.brake=false});
+function resetStop(){stop.position.z=-130;marker.position.z=-130;passengerReady=true}
+const clock=new THREE.Clock();
+function animate(){
+ requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04);
+ if(running){
+  if(pressed.gas)speed=Math.min(75,speed+28*dt);else speed=Math.max(0,speed-8*dt);
+  if(pressed.brake)speed=Math.max(0,speed-55*dt);
+  const steer=(pressed.left?-1:0)+(pressed.right?1:0);
+  jeep.position.x=THREE.MathUtils.clamp(jeep.position.x+steer*dt*(2+speed*.045),-4.8,4.8);
+  jeep.rotation.z=-steer*.07;
+  const move=speed*.19*dt;distance+=move;
+  stop.position.z+=move;marker.position.z+=move;
+  buildings.forEach(b=>{b.position.z+=move;if(b.position.z>18)b.position.z-=230});
+  if(stop.position.z>1 && stop.position.z<7 && passengerReady && speed<8){cash+=routes[activeRoute].fare;cashEl.textContent=cash;passengerReady=false;say('Passengers boarded! +₱'+routes[activeRoute].fare);setTimeout(()=>say('Next stop ahead. Keep driving!'),2500)}
+  if(stop.position.z>18){resetStop()}
+  if(stop.position.z> -2 && stop.position.z<8 && speed>=8 && passengerReady){say('Slow down near the passenger stop.')}
+  speedEl.textContent=Math.round(speed);
+ }
+ camera.position.x+=(jeep.position.x*.35-camera.position.x)*.05;camera.lookAt(jeep.position.x*.3,1,-7);
+ renderer.render(scene,camera);
+}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(()=>{});
+</script>
+</body>
+</html>
