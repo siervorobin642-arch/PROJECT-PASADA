@@ -1,0 +1,9 @@
+{
+  "name": "PASADA SIM",
+  "short_name": "PASADA",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#111827",
+  "theme_color": "#111827",
+  "description": "A mobile-first 3D Philippine jeepney driving simulator."
+}
